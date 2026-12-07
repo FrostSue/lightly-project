@@ -18,15 +18,15 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--mode",
-        choices=["webcam", "image"],
+        choices=["webcam", "image", "video"],
         default="image",
-        help="Operation mode: 'webcam' for live capture, 'image' for static files.",
+        help="Operation mode: 'webcam' for live camera, 'video' for a video file, 'image' for static files.",
     )
     parser.add_argument(
         "--source",
         type=str,
         default="assets/",
-        help="Path to an image file or directory (only used in image mode).",
+        help="Image directory/file (image mode), or video file path (video mode).",
     )
     return parser.parse_args()
 
@@ -46,14 +46,18 @@ def process_and_show(
     cv2.imshow(WINDOW_TITLE, grid)
 
 
-def run_webcam(
+def run_live(
+    source: int | str,
     processor: TrafficLightProcessor,
     visualizer: TrafficLightVisualizer,
 ) -> None:
-    cap: cv2.VideoCapture = cv2.VideoCapture(0)
+    cap: cv2.VideoCapture = cv2.VideoCapture(source)
     if not cap.isOpened():
-        print("ERROR: Cannot open webcam (device index 0).", file=sys.stderr)
+        print(f"ERROR: Cannot open source: {source}", file=sys.stderr)
         sys.exit(1)
+
+    is_video_file: bool = isinstance(source, str)
+    label: str = Path(source).name if is_video_file else "webcam"
 
     try:
         while True:
@@ -61,10 +65,13 @@ def run_webcam(
             frame: np.ndarray
             ret, frame = cap.read()
             if not ret:
-                print("WARNING: Failed to read frame from webcam.", file=sys.stderr)
+                # end of video file — loop back to start, or exit on webcam failure
+                if is_video_file:
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                    continue
                 break
 
-            process_and_show(frame, processor, visualizer)
+            process_and_show(frame, processor, visualizer, filename=label)
 
             key: int = cv2.waitKey(1) & 0xFF
             if key in (ord("q"), 27):  # 27 = ESC
@@ -154,7 +161,12 @@ def main() -> None:
     visualizer: TrafficLightVisualizer = TrafficLightVisualizer()
 
     if args.mode == "webcam":
-        run_webcam(processor, visualizer)
+        run_live(0, processor, visualizer)
+    elif args.mode == "video":
+        if not args.source or not Path(args.source).is_file():
+            print("ERROR: --source must be a valid video file path in video mode.", file=sys.stderr)
+            sys.exit(1)
+        run_live(args.source, processor, visualizer)
     else:
         run_image(args.source, processor, visualizer)
 
