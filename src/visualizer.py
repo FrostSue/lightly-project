@@ -60,6 +60,7 @@ class TrafficLightVisualizer:
         original: np.ndarray,
         mask: np.ndarray,
         annotated: np.ndarray,
+        filename: str = "",
     ) -> np.ndarray:
         target_h: int = original.shape[0]
 
@@ -101,4 +102,36 @@ class TrafficLightVisualizer:
             )
             x_offset += pw
 
-        return composite
+        footer_h: int = 28
+        footer: np.ndarray = np.full(
+            (footer_h, composite.shape[1], 3), (40, 40, 40), dtype=np.uint8
+        )
+        hint_text: str = "[A] Prev  [D] Next  [Q] Quit"
+        hint_size = cv2.getTextSize(
+            hint_text, cv2.FONT_HERSHEY_SIMPLEX, 0.45, 1
+        )[0]
+        hint_x: int = composite.shape[1] - hint_size[0] - 8
+        footer_text_y: int = (footer_h + hint_size[1]) // 2
+
+        if filename:
+            cv2.putText(
+                footer,
+                filename,
+                (8, footer_text_y),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.45,
+                (200, 200, 200),
+                1,
+            )
+
+        cv2.putText(
+            footer,
+            hint_text,
+            (hint_x, footer_text_y),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.45,
+            (200, 200, 200),
+            1,
+        )
+
+        return np.vstack([composite, footer])
