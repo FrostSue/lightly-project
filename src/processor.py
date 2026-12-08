@@ -46,6 +46,10 @@ class TrafficLightProcessor:
         yellow_mask: np.ndarray = cv2.inRange(hsv, YELLOW_LOWER, YELLOW_UPPER)
         green_mask: np.ndarray = cv2.inRange(hsv, GREEN_LOWER, GREEN_UPPER)
 
+        # closing fills gaps from real-world grid/crosshatch lens patterns before opening
+        red_mask = cv2.morphologyEx(red_mask, cv2.MORPH_CLOSE, MORPH_KERNEL)
+        yellow_mask = cv2.morphologyEx(yellow_mask, cv2.MORPH_CLOSE, MORPH_KERNEL)
+        green_mask = cv2.morphologyEx(green_mask, cv2.MORPH_CLOSE, MORPH_KERNEL)
         # opening removes isolated noise pixels
         red_mask = cv2.morphologyEx(red_mask, cv2.MORPH_OPEN, MORPH_KERNEL)
         yellow_mask = cv2.morphologyEx(yellow_mask, cv2.MORPH_OPEN, MORPH_KERNEL)
@@ -115,8 +119,8 @@ class TrafficLightProcessor:
                     cv2.HOUGH_GRADIENT,
                     dp=1,
                     minDist=min_r * 2,
-                    param1=100,
-                    param2=30,
+                    param1=80,
+                    param2=18,
                     minRadius=min_r,
                     maxRadius=max_r,
                 )
@@ -135,7 +139,7 @@ class TrafficLightProcessor:
                         if ratio > best_overlap:
                             best_overlap = ratio
                             bbox = (cx_c - r_c, cy_c - r_c, r_c * 2, r_c * 2)
-                    if best_overlap < 0.3:  # less than 30 % overlap — not a real lens
+                    if best_overlap < 0.20:  # less than 20 % overlap — not a real lens
                         bbox = None
 
         return DetectionResult(
