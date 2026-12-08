@@ -7,16 +7,19 @@ import numpy as np
 
 # Red wraps around the 0/180 Hue boundary in OpenCV's 0-179 scale,
 # so two separate bands are required to capture the full red range.
-RED_LOWER_1: tuple[int, int, int] = (0, 100, 100)
-RED_UPPER_1: tuple[int, int, int] = (10, 255, 255)
-RED_LOWER_2: tuple[int, int, int] = (170, 100, 100)
+# S/V floors raised to 130/80 to reject dark reds, browns, and skin tones.
+RED_LOWER_1: tuple[int, int, int] = (0, 130, 80)
+RED_UPPER_1: tuple[int, int, int] = (8, 255, 255)
+RED_LOWER_2: tuple[int, int, int] = (172, 130, 80)
 RED_UPPER_2: tuple[int, int, int] = (180, 255, 255)
 
-YELLOW_LOWER: tuple[int, int, int] = (18, 100, 100)
-YELLOW_UPPER: tuple[int, int, int] = (35, 255, 255)
+# Hue tightened to 22-32 (pure yellow) to avoid orange and gold.
+YELLOW_LOWER: tuple[int, int, int] = (22, 130, 100)
+YELLOW_UPPER: tuple[int, int, int] = (32, 255, 255)
 
-GREEN_LOWER: tuple[int, int, int] = (36, 50, 50)
-GREEN_UPPER: tuple[int, int, int] = (90, 255, 255)
+# Hue tightened to 42-85 to avoid cyan/teal; S floor raised to reject pale greens.
+GREEN_LOWER: tuple[int, int, int] = (42, 100, 60)
+GREEN_UPPER: tuple[int, int, int] = (85, 255, 255)
 
 # ---------------------------------------------------------------------------
 # Morphological kernel — used for noise removal on binary masks
@@ -35,6 +38,10 @@ WINDOW_TITLE: str = "Traffic Light Detector"
 
 FONT_SCALE: float = 0.7
 FONT_THICKNESS: int = 2
+
+# Maximum width (px) the diagnostic grid is scaled down to before display.
+# Prevents oversized windows on high-resolution cameras or large images.
+MAX_DISPLAY_WIDTH: int = 1280
 
 # ---------------------------------------------------------------------------
 # State label strings
