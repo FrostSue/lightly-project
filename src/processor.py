@@ -13,6 +13,7 @@ from .config import (
     MIN_CIRCULARITY,
     MIN_PIXEL_AREA,
     MORPH_KERNEL,
+    MORPH_KERNEL_CLOSE,
     RED_LOWER_1,
     RED_LOWER_2,
     RED_UPPER_1,
@@ -47,9 +48,9 @@ class TrafficLightProcessor:
         green_mask: np.ndarray = cv2.inRange(hsv, GREEN_LOWER, GREEN_UPPER)
 
         # closing fills gaps from real-world grid/crosshatch lens patterns before opening
-        red_mask = cv2.morphologyEx(red_mask, cv2.MORPH_CLOSE, MORPH_KERNEL)
-        yellow_mask = cv2.morphologyEx(yellow_mask, cv2.MORPH_CLOSE, MORPH_KERNEL)
-        green_mask = cv2.morphologyEx(green_mask, cv2.MORPH_CLOSE, MORPH_KERNEL)
+        red_mask = cv2.morphologyEx(red_mask, cv2.MORPH_CLOSE, MORPH_KERNEL_CLOSE)
+        yellow_mask = cv2.morphologyEx(yellow_mask, cv2.MORPH_CLOSE, MORPH_KERNEL_CLOSE)
+        green_mask = cv2.morphologyEx(green_mask, cv2.MORPH_CLOSE, MORPH_KERNEL_CLOSE)
         # opening removes isolated noise pixels
         red_mask = cv2.morphologyEx(red_mask, cv2.MORPH_OPEN, MORPH_KERNEL)
         yellow_mask = cv2.morphologyEx(yellow_mask, cv2.MORPH_OPEN, MORPH_KERNEL)
@@ -107,30 +108,38 @@ class TrafficLightProcessor:
             if best is not None:
                 bbox = cv2.boundingRect(best)
             else:
-                # second pass: HoughCircles on the original frame's grayscale.
-                # The lens boundary (bright circle inside a dark housing ring) produces
-                # a clear gradient that Hough detects even when mask and background merge.
+                # second pass: HoughCircles on a half-resolution grayscale.
+                # Downscaling to 50 % cuts HoughCircles cost by ~4x while still
+                # detecting lens-sized circles whose radius is ≥ 8 px at half scale.
+                _HOUGH_SCALE = 0.5
+                h, w = frame.shape[:2]
                 min_r = 15
-                max_r = int(min(frame.shape[:2]) * 0.22)
+                max_r = int(min(h, w) * 0.22)
                 gray: np.ndarray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                gray = cv2.GaussianBlur(gray, (9, 9), 2)
+                gray_small = cv2.resize(gray, None, fx=_HOUGH_SCALE, fy=_HOUGH_SCALE,
+                                        interpolation=cv2.INTER_LINEAR)
+                gray_small = cv2.GaussianBlur(gray_small, (5, 5), 1)
+                min_r_s = max(8, int(min_r * _HOUGH_SCALE))
+                max_r_s = int(max_r * _HOUGH_SCALE)
                 circles = cv2.HoughCircles(
-                    gray,
+                    gray_small,
                     cv2.HOUGH_GRADIENT,
                     dp=1,
-                    minDist=min_r * 2,
+                    minDist=min_r_s * 2,
                     param1=80,
                     param2=18,
-                    minRadius=min_r,
-                    maxRadius=max_r,
+                    minRadius=min_r_s,
+                    maxRadius=max_r_s,
                 )
                 bbox = None
                 if circles is not None:
-                    h, w = frame.shape[:2]
                     best_overlap = 0.0
+                    inv_scale = 1.0 / _HOUGH_SCALE
                     for c in np.round(circles[0]).astype(int):
-                        cx_c, cy_c, r_c = int(c[0]), int(c[1]), int(c[2])
-                        # build a filled circle mask and measure overlap with active_mask
+                        # scale coordinates back to full resolution
+                        cx_c = int(c[0] * inv_scale)
+                        cy_c = int(c[1] * inv_scale)
+                        r_c = int(c[2] * inv_scale)
                         probe: np.ndarray = np.zeros((h, w), dtype=np.uint8)
                         cv2.circle(probe, (cx_c, cy_c), r_c, 255, -1)
                         overlap = cv2.countNonZero(cv2.bitwise_and(probe, active_mask))
