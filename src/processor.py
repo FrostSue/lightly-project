@@ -20,6 +20,8 @@ from .config import (
     RED_UPPER_1,
     RED_UPPER_2,
     STATE_LABELS,
+    YELLOW_HOT_LOWER,
+    YELLOW_HOT_UPPER,
     YELLOW_LOWER,
     YELLOW_UPPER,
 )
@@ -52,7 +54,10 @@ class TrafficLightProcessor:
             cv2.inRange(hsv, RED_LOWER_2, RED_UPPER_2),
         )
 
-        yellow_mask: np.ndarray = cv2.inRange(hsv, YELLOW_LOWER, YELLOW_UPPER)
+        yellow_mask: np.ndarray = cv2.bitwise_or(
+            cv2.inRange(hsv, YELLOW_LOWER, YELLOW_UPPER),
+            cv2.inRange(hsv, YELLOW_HOT_LOWER, YELLOW_HOT_UPPER),
+        )
         green_mask: np.ndarray = cv2.inRange(hsv, GREEN_LOWER, GREEN_UPPER)
 
         # closing fills gaps from real-world grid/crosshatch lens patterns before opening
@@ -96,7 +101,9 @@ class TrafficLightProcessor:
             frame_area: float = float(frame.shape[0] * frame.shape[1])
             max_area: float = MAX_CONTOUR_FRACTION * frame_area
 
-            def _best_contour_bbox(mask: np.ndarray, area_limit: float) -> tuple | None:
+            def _best_contour_bbox(
+                mask: np.ndarray, area_limit: float, min_circ: float = MIN_CIRCULARITY
+            ) -> tuple | None:
                 """Return boundingRect of the largest contour passing circularity + area filters."""
                 cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
                 best_c = None
@@ -109,20 +116,20 @@ class TrafficLightProcessor:
                     if p == 0:
                         continue
                     circ: float = (4 * 3.14159 * a) / (p * p)
-                    if circ >= MIN_CIRCULARITY and a > best_a:
+                    if circ >= min_circ and a > best_a:
                         best_a = a
                         best_c = c
                 return cv2.boundingRect(best_c) if best_c is not None else None
 
-            # Pass 1: contour on the standard mask (fast)
+            # Pass 1: contour on the standard mask (fast, strict circularity)
             bbox = _best_contour_bbox(active_mask, max_area)
 
             if bbox is None:
-                # Pass 2: dilate the winning mask to merge crosshatch grid fragments.
-                # Pure dilation (no erosion) merges nearby fragments quickly; the bbox
-                # overshoots by ~kernel_radius px, which is acceptable for a bounding box.
+                # Pass 2: dilate to merge crosshatch fragments, then retry with relaxed
+                # circularity — the merged arc/cluster is not perfectly circular but
+                # its bounding rect covers the full lens area.
                 loc_mask = cv2.dilate(active_mask, MORPH_KERNEL_LOC)
-                bbox = _best_contour_bbox(loc_mask, max_area * 3)
+                bbox = _best_contour_bbox(loc_mask, max_area * 3, min_circ=0.1)
 
             if bbox is None:
                 # Pass 3: HoughCircles on a half-resolution grayscale — final fallback.
