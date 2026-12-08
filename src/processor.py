@@ -9,6 +9,8 @@ from .config import (
     BBOX_COLORS,
     GREEN_LOWER,
     GREEN_UPPER,
+    MAX_CONTOUR_FRACTION,
+    MIN_CIRCULARITY,
     MIN_PIXEL_AREA,
     MORPH_KERNEL,
     RED_LOWER_1,
@@ -81,8 +83,60 @@ class TrafficLightProcessor:
             contours, _ = cv2.findContours(
                 active_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
             )
-            largest = max(contours, key=cv2.contourArea)
-            bbox = cv2.boundingRect(largest)
+            # first pass: contour-based — reject background blobs by size and circularity
+            frame_area: float = float(frame.shape[0] * frame.shape[1])
+            max_area: float = MAX_CONTOUR_FRACTION * frame_area
+            best = None
+            best_score = -1.0
+            for c in contours:
+                area = cv2.contourArea(c)
+                if area < MIN_PIXEL_AREA or area > max_area:
+                    continue
+                perimeter = cv2.arcLength(c, True)
+                if perimeter == 0:
+                    continue
+                circularity: float = (4 * 3.14159 * area) / (perimeter * perimeter)
+                if circularity >= MIN_CIRCULARITY and circularity > best_score:
+                    best_score = circularity
+                    best = c
+
+            if best is not None:
+                bbox = cv2.boundingRect(best)
+            else:
+                # second pass: HoughCircles on the original frame's grayscale.
+                # The lens boundary (bright circle inside a dark housing ring) produces
+                # a clear gradient that Hough detects even when mask and background merge.
+                min_r = 15
+                max_r = int(min(frame.shape[:2]) * 0.22)
+                gray: np.ndarray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                gray = cv2.GaussianBlur(gray, (9, 9), 2)
+                circles = cv2.HoughCircles(
+                    gray,
+                    cv2.HOUGH_GRADIENT,
+                    dp=1,
+                    minDist=min_r * 2,
+                    param1=100,
+                    param2=30,
+                    minRadius=min_r,
+                    maxRadius=max_r,
+                )
+                bbox = None
+                if circles is not None:
+                    h, w = frame.shape[:2]
+                    best_overlap = 0.0
+                    for c in np.round(circles[0]).astype(int):
+                        cx_c, cy_c, r_c = int(c[0]), int(c[1]), int(c[2])
+                        # build a filled circle mask and measure overlap with active_mask
+                        probe: np.ndarray = np.zeros((h, w), dtype=np.uint8)
+                        cv2.circle(probe, (cx_c, cy_c), r_c, 255, -1)
+                        overlap = cv2.countNonZero(cv2.bitwise_and(probe, active_mask))
+                        circle_area = 3.14159 * r_c * r_c
+                        ratio: float = overlap / circle_area if circle_area > 0 else 0.0
+                        if ratio > best_overlap:
+                            best_overlap = ratio
+                            bbox = (cx_c - r_c, cy_c - r_c, r_c * 2, r_c * 2)
+                    if best_overlap < 0.3:  # less than 30 % overlap — not a real lens
+                        bbox = None
 
         return DetectionResult(
             state=winning_state,
