@@ -34,6 +34,13 @@ class DetectionResult:
 
 
 class TrafficLightProcessor:
+    # EMA smoothing factor: higher = snappier, lower = smoother bbox movement
+    _SMOOTH_ALPHA: float = 0.35
+
+    def __init__(self) -> None:
+        self._smooth_bbox: tuple[float, float, float, float] | None = None
+        self._prev_state: str = "NONE"
+
     def process(self, frame: np.ndarray) -> DetectionResult:
         # decouple chroma from brightness
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
@@ -151,10 +158,30 @@ class TrafficLightProcessor:
                     if best_overlap < 0.20:  # less than 20 % overlap — not a real lens
                         bbox = None
 
+        # EMA smoothing: blend bbox toward new detection while state is unchanged.
+        # On state change or bbox loss, reset immediately so the box snaps to the new light.
+        if bbox is not None and winning_state == self._prev_state and self._smooth_bbox is not None:
+            a = self._SMOOTH_ALPHA
+            sx, sy, sw, sh = self._smooth_bbox
+            nx, ny, nw, nh = bbox
+            self._smooth_bbox = (
+                a * nx + (1 - a) * sx,
+                a * ny + (1 - a) * sy,
+                a * nw + (1 - a) * sw,
+                a * nh + (1 - a) * sh,
+            )
+        else:
+            self._smooth_bbox = tuple(map(float, bbox)) if bbox is not None else None
+
+        self._prev_state = winning_state
+        smoothed_bbox: tuple[int, int, int, int] | None = (
+            tuple(map(int, self._smooth_bbox)) if self._smooth_bbox is not None else None
+        )
+
         return DetectionResult(
             state=winning_state,
             label=STATE_LABELS[winning_state],
             active_mask=active_mask,
-            bbox=bbox,
+            bbox=smoothed_bbox,
             pixel_counts=pixel_counts,
         )
