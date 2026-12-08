@@ -24,10 +24,13 @@ GREEN_UPPER: tuple[int, int, int] = (85, 255, 255)
 # ---------------------------------------------------------------------------
 # Morphological kernels — used for noise removal on binary masks
 # ---------------------------------------------------------------------------
-# Smaller 3×3 kernel for MORPH_CLOSE (fills crosshatch gaps, runs faster).
+# 3×3 kernel for MORPH_CLOSE used on all three masks (fast, good enough for counting).
 MORPH_KERNEL_CLOSE: np.ndarray = np.ones((3, 3), dtype=np.uint8)
-# Larger 5×5 kernel for MORPH_OPEN (removes isolated noise after closing).
+# 5×5 kernel for MORPH_OPEN (removes isolated noise after closing).
 MORPH_KERNEL: np.ndarray = np.ones((5, 5), dtype=np.uint8)
+# 9×9 kernel applied only to the winning mask before bbox localization.
+# Fills wider crosshatch grid gaps (3-4 px) so fragments merge into one lens blob.
+MORPH_KERNEL_LOC: np.ndarray = np.ones((17, 17), dtype=np.uint8)
 
 # ---------------------------------------------------------------------------
 # Detection threshold
