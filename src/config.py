@@ -22,8 +22,11 @@ GREEN_LOWER: tuple[int, int, int] = (42, 100, 60)
 GREEN_UPPER: tuple[int, int, int] = (85, 255, 255)
 
 # ---------------------------------------------------------------------------
-# Morphological kernel — used for noise removal on binary masks
+# Morphological kernels — used for noise removal on binary masks
 # ---------------------------------------------------------------------------
+# Smaller 3×3 kernel for MORPH_CLOSE (fills crosshatch gaps, runs faster).
+MORPH_KERNEL_CLOSE: np.ndarray = np.ones((3, 3), dtype=np.uint8)
+# Larger 5×5 kernel for MORPH_OPEN (removes isolated noise after closing).
 MORPH_KERNEL: np.ndarray = np.ones((5, 5), dtype=np.uint8)
 
 # ---------------------------------------------------------------------------
