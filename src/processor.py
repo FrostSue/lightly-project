@@ -14,6 +14,7 @@ from .config import (
     MIN_PIXEL_AREA,
     MORPH_KERNEL,
     MORPH_KERNEL_CLOSE,
+    MORPH_KERNEL_LOC,
     RED_LOWER_1,
     RED_LOWER_2,
     RED_UPPER_1,
@@ -92,32 +93,39 @@ class TrafficLightProcessor:
             bbox = None
         else:
             active_mask = masks[winning_state]
-            contours, _ = cv2.findContours(
-                active_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
-            )
-            # first pass: contour-based — reject background blobs by size and circularity
             frame_area: float = float(frame.shape[0] * frame.shape[1])
             max_area: float = MAX_CONTOUR_FRACTION * frame_area
-            best = None
-            best_score = -1.0
-            for c in contours:
-                area = cv2.contourArea(c)
-                if area < MIN_PIXEL_AREA or area > max_area:
-                    continue
-                perimeter = cv2.arcLength(c, True)
-                if perimeter == 0:
-                    continue
-                circularity: float = (4 * 3.14159 * area) / (perimeter * perimeter)
-                if circularity >= MIN_CIRCULARITY and circularity > best_score:
-                    best_score = circularity
-                    best = c
 
-            if best is not None:
-                bbox = cv2.boundingRect(best)
-            else:
-                # second pass: HoughCircles on a half-resolution grayscale.
-                # Downscaling to 50 % cuts HoughCircles cost by ~4x while still
-                # detecting lens-sized circles whose radius is ≥ 8 px at half scale.
+            def _best_contour_bbox(mask: np.ndarray, area_limit: float) -> tuple | None:
+                """Return boundingRect of the largest contour passing circularity + area filters."""
+                cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+                best_c = None
+                best_a = 0.0
+                for c in cnts:
+                    a = cv2.contourArea(c)
+                    if a < MIN_PIXEL_AREA or a > area_limit:
+                        continue
+                    p = cv2.arcLength(c, True)
+                    if p == 0:
+                        continue
+                    circ: float = (4 * 3.14159 * a) / (p * p)
+                    if circ >= MIN_CIRCULARITY and a > best_a:
+                        best_a = a
+                        best_c = c
+                return cv2.boundingRect(best_c) if best_c is not None else None
+
+            # Pass 1: contour on the standard mask (fast)
+            bbox = _best_contour_bbox(active_mask, max_area)
+
+            if bbox is None:
+                # Pass 2: dilate the winning mask to merge crosshatch grid fragments.
+                # Pure dilation (no erosion) merges nearby fragments quickly; the bbox
+                # overshoots by ~kernel_radius px, which is acceptable for a bounding box.
+                loc_mask = cv2.dilate(active_mask, MORPH_KERNEL_LOC)
+                bbox = _best_contour_bbox(loc_mask, max_area * 3)
+
+            if bbox is None:
+                # Pass 3: HoughCircles on a half-resolution grayscale — final fallback.
                 _HOUGH_SCALE = 0.5
                 h, w = frame.shape[:2]
                 min_r = 15
@@ -138,12 +146,10 @@ class TrafficLightProcessor:
                     minRadius=min_r_s,
                     maxRadius=max_r_s,
                 )
-                bbox = None
                 if circles is not None:
                     best_overlap = 0.0
                     inv_scale = 1.0 / _HOUGH_SCALE
                     for c in np.round(circles[0]).astype(int):
-                        # scale coordinates back to full resolution
                         cx_c = int(c[0] * inv_scale)
                         cy_c = int(c[1] * inv_scale)
                         r_c = int(c[2] * inv_scale)
@@ -155,7 +161,7 @@ class TrafficLightProcessor:
                         if ratio > best_overlap:
                             best_overlap = ratio
                             bbox = (cx_c - r_c, cy_c - r_c, r_c * 2, r_c * 2)
-                    if best_overlap < 0.20:  # less than 20 % overlap — not a real lens
+                    if best_overlap < 0.20:
                         bbox = None
 
         # EMA smoothing: blend bbox toward new detection while state is unchanged.
