@@ -31,6 +31,15 @@ MORPH_KERNEL: np.ndarray = np.ones((5, 5), dtype=np.uint8)
 # ---------------------------------------------------------------------------
 MIN_PIXEL_AREA: int = 500  # minimum white pixels to treat a color as active
 
+# Minimum circularity score (0–1) a contour must reach to be accepted as a lens.
+# Circularity = 4π·area / perimeter² → 1.0 = perfect circle.
+# Rejects large irregular background blobs; traffic light lenses score ~0.7–1.0.
+MIN_CIRCULARITY: float = 0.45
+
+# Contours larger than this fraction of the total frame area are rejected as background.
+# A traffic light lens is typically < 15 % of the frame; solid-color backgrounds fill > 50 %.
+MAX_CONTOUR_FRACTION: float = 0.20
+
 # ---------------------------------------------------------------------------
 # Display settings
 # ---------------------------------------------------------------------------
