@@ -14,8 +14,13 @@ RED_LOWER_2: tuple[int, int, int] = (172, 130, 80)
 RED_UPPER_2: tuple[int, int, int] = (180, 255, 255)
 
 # Hue tightened to 22-32 (pure yellow) to avoid orange and gold.
-YELLOW_LOWER: tuple[int, int, int] = (22, 130, 100)
+YELLOW_LOWER: tuple[int, int, int] = (22, 100, 100)
 YELLOW_UPPER: tuple[int, int, int] = (32, 255, 255)
+
+# Overexposed yellow LEDs wash out toward white (S drops near 0 at the bright centre).
+# This secondary band captures those near-white hot spots in the yellow hue range.
+YELLOW_HOT_LOWER: tuple[int, int, int] = (15, 0, 220)
+YELLOW_HOT_UPPER: tuple[int, int, int] = (40, 80, 255)
 
 # Hue tightened to 42-85 to avoid cyan/teal; S floor raised to reject pale greens.
 GREEN_LOWER: tuple[int, int, int] = (42, 100, 60)
