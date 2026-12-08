@@ -7,7 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from src.config import WINDOW_TITLE
+from src.config import WINDOW_TITLE, MAX_DISPLAY_WIDTH
 from src.processor import TrafficLightProcessor, DetectionResult
 from src.visualizer import TrafficLightVisualizer
 
@@ -43,6 +43,10 @@ def process_and_show(
     grid: np.ndarray = visualizer.build_diagnostic_grid(
         original, result.active_mask, annotated, filename=filename
     )
+    # scale down to MAX_DISPLAY_WIDTH if the grid is wider than the threshold
+    if grid.shape[1] > MAX_DISPLAY_WIDTH:
+        scale: float = MAX_DISPLAY_WIDTH / grid.shape[1]
+        grid = cv2.resize(grid, (MAX_DISPLAY_WIDTH, int(grid.shape[0] * scale)))
     cv2.imshow(WINDOW_TITLE, grid)
 
 
